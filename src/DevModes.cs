@@ -33,19 +33,33 @@ internal static class DevModes
         using var controller = new SwipeController(settings);
         int before = VirtualDesktops.Current;
         var started = DateTime.Now;
-        string vertical = "";
-        // 위/아래 동작마다 0.7초 뒤 포커스 창 클래스를 남긴다 (작업 보기/바탕 화면이 실제로 열리고 닫혔는지)
-        controller.Recognizer.Vertical += v => {
+        // chain: 두 칸을 넘기려면 오른쪽에 데스크톱 두 개가 필요하다. 모자라면 만들고 끝나면 지운다
+        var created = new List<int>();
+        if (kind == "chain")
+            while (VirtualDesktops.Count <= before + 2)
+                created.Add(VirtualDesktops.Create());
+        string events = "";
+        // 위/아래, 오므리기/벌리기마다 0.7초 뒤 포커스 창을 남긴다 (작업 보기/바탕 화면/시작 메뉴가 실제로 열리고 닫혔는지)
+        void Probe(string what)
+        {
             var probe = new System.Windows.Forms.Timer { Interval = 700, Enabled = true };
             probe.Tick += (_, _) => {
                 probe.Dispose();
-                vertical += $"{v}>{Native.ClassName(Native.GetForegroundWindow())};";
+                events += $"{what}>{Native.ClassName(Native.GetForegroundWindow())}/{Native.ForegroundProcessName()};";
             };
-        };
+        }
+        controller.Recognizer.Vertical += v => Probe(v.ToString());
+        controller.Recognizer.Pinch += g => Probe("Pinch" + g);
 
         void Finish(int from, int to)
         {
-            File.WriteAllText(resultFile, $"kind={kind} before={before} from={from} to={to} after={VirtualDesktops.Current} vertical={vertical} ms={(DateTime.Now - started).TotalMilliseconds:F0}");
+            File.WriteAllText(resultFile, $"kind={kind} before={before} from={from} to={to} after={VirtualDesktops.Current} events={events} ms={(DateTime.Now - started).TotalMilliseconds:F0}");
+            if (created.Count > 0) {           // 시뮬레이션용으로 만든 데스크톱 정리
+                VirtualDesktops.GoTo(before);
+                Thread.Sleep(150);
+                foreach (int n in created.OrderByDescending(n => n))
+                    VirtualDesktops.Remove(n, before);
+            }
             if (!sequence) {
                 Application.ExitThread();
                 return;
@@ -77,7 +91,7 @@ internal static class DevModes
             }
             if (i >= frames.Count) {
                 feeder.Stop();
-                if (kind is "up" or "down" or "two-finger" || kind.StartsWith("v:"))
+                if (kind is "up" or "down" or "two-finger" || kind.StartsWith("v:") || kind.Contains("pinch") || kind.Contains("spread"))
                     new System.Windows.Forms.Timer { Interval = 1000, Enabled = true }.Tick += (_, _) => Finish(before, VirtualDesktops.Current);
             }
         };
@@ -93,9 +107,20 @@ internal static class DevModes
     /// <summary>합성 동작: 세 손가락을 놓고, 정해진 만큼 움직이고(일정 시간 동안), 뗀다.</summary>
     private static List<TouchFrame> Script(string kind, out int shotAt)
     {
-        if (kind.StartsWith("v:")) {
-            shotAt = -1;
+        shotAt = -1;
+        if (kind.StartsWith("v:"))
             return VerticalScript(kind[2..]);
+        switch (kind) {
+            // 넘어가는 중(앞 밀기의 애니메이션이 도는 0.06초 뒤)에 다시 잡기
+            case "catch-back": return Touches((Slide(-0.25), 100, 60), (Slide(0.3), 150, 0));   // 반대로 밀어 제자리로
+            case "tap-catch": return Touches((Slide(-0.25), 100, 60), (Slide(0), 120, 0));      // 잡기만: 가까운 페이지로
+            case "chain": return Touches((Slide(-0.25), 100, 60), (Slide(-0.25), 100, 0));      // 이어 밀어 두 칸
+            // 엄지와 세 손가락
+            case "pinch-in": return Touches((Hand(1, 0.45), 200, 0));
+            case "spread": return Touches((Hand(0.6, 1), 200, 0));
+            case "pinch-spread": return Touches((Hand(1, 0.45), 200, 1200), (Hand(0.6, 1), 200, 0));
+            case "spread-pinch": return Touches((Hand(0.6, 1), 200, 1200), (Hand(1, 0.45), 200, 0));
+            case "wait": return new List<TouchFrame>();   // 손가락 없이 대기 (창을 화면 끝으로 끄는 테스트)
         }
         // (가로 이동량, 세로 이동량, 이동 시간 ms, 이동 중 멈춤 ms, 손가락 수)
         var (dx, dy, moveMs, holdMs, fingers) = kind switch {
@@ -138,6 +163,38 @@ internal static class DevModes
             list.RemoveRange(list.Count - 2, 2);          // 손을 뗀 보고가 오지 않음: 감시가 1초 뒤 끝내야 함
         return list;
     }
+
+    /// <summary>터치 여러 번: (모양, 움직이는 시간 ms, 뗀 뒤 다음 터치까지 ms). 모양(p, 닿음)은 p=0→1로 움직이는 손가락들.</summary>
+    private static List<TouchFrame> Touches(params (Func<double, bool, Contact[]> Shape, int MoveMs, int GapMs)[] touches)
+    {
+        var list = new List<TouchFrame>();
+        double t = 50;
+        foreach (var (shape, moveMs, gapMs) in touches) {
+            list.Add(new TouchFrame(shape(0, true), t));
+            int steps = Math.Max(1, moveMs / 8);
+            for (int s = 1; s <= steps; s++) {
+                t += 8;
+                list.Add(new TouchFrame(shape(s / (double)steps, true), t));
+            }
+            t += 8;
+            list.Add(new TouchFrame(shape(1, false), t));
+            t += 8;
+            list.Add(new TouchFrame(Array.Empty<Contact>(), t));
+            t += gapMs;
+        }
+        return list;
+    }
+
+    /// <summary>세 손가락을 가로로 dx만큼 민다.</summary>
+    private static Func<double, bool, Contact[]> Slide(double dx) => (p, tip) =>
+        Enumerable.Range(0, 3).Select(k => new Contact(k + 1, 0.4 + 0.1 * k + dx * p, 0.5, tip)).ToArray();
+
+    /// <summary>엄지와 세 손가락: 손 크기를 from에서 to 배로 (1보다 작아지면 오므리기).</summary>
+    private static Func<double, bool, Contact[]> Hand(double from, double to) => (p, tip) => {
+        double s = from + (to - from) * p;
+        (double X, double Y)[] shape = { (-0.18, 0.2), (-0.1, -0.12), (0, -0.16), (0.1, -0.12) };   // 엄지, 검지, 중지, 약지
+        return shape.Select((o, k) => new Contact(11 + k, 0.5 + o.X * s, 0.55 + o.Y * s, tip)).ToArray();
+    };
 
     /// <summary>
     /// 위/아래 경로: "-0.12,0.2/-0.12" = 한 터치에서 위로 0.12 갔다가 아래로 내려 +0.2 지점까지, 떼고 1.2초 뒤 다시 위로 0.12.

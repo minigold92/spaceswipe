@@ -11,7 +11,8 @@
     <ApplicationIcon>SpaceSwipe.ico</ApplicationIcon>
     <RootNamespace>SpaceSwipe</RootNamespace>
     <AssemblyName>SpaceSwipe</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>SpaceSwipe</Product>
     <Description>세 손가락으로 가상 데스크톱 넘기기</Description>
     <Copyright>Copyright (c) 2026 minigold92</Copyright>

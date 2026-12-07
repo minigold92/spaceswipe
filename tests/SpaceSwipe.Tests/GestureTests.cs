@@ -18,6 +18,7 @@ public class GestureRecognizerTests
             r.HorizontalUpdate += dx => { FirstDx ??= dx; LastDx = dx; };
             r.HorizontalEnd += (dx, v) => { Events.Add("end"); EndDx = dx; EndVelocity = v; };
             r.Vertical += v => Events.Add("vertical:" + v);
+            r.Pinch += g => Events.Add("pinch:" + g);
         }
     }
 
@@ -85,7 +86,7 @@ public class GestureRecognizerTests
     }
 
     [Fact]
-    public void Up_then_down_in_one_touch_fires_both_and_going_further_down_fires_again()
+    public void Up_then_down_in_one_touch_fires_both_and_going_further_down_after_a_pause_fires_again()
     {
         var r = new GestureRecognizer();
         var rec = new Recorder(r);
@@ -94,9 +95,99 @@ public class GestureRecognizerTests
         r.OnFrame(Frame(0, 3, 0));
         for (int s = 1; s <= 12; s++) At(-0.01 * s);          // 올림: 작업 보기
         for (int s = 1; s <= 12; s++) At(-0.12 + 0.01 * s);   // 내림: 보던 창으로
+        for (int s = 1; s <= 60; s++) At(0);                  // 잠깐 멈춤 (0.48초)
         for (int s = 1; s <= 20; s++) At(0.01 * s);           // 더 내림: 바탕 화면
         r.OnFrame(new TouchFrame(Array.Empty<Contact>(), t + 8));
         Assert.Equal(new[] { "armed", "disarmed", "vertical:Up", "vertical:Down", "vertical:Down" }, rec.Events);
+    }
+
+    [Fact]
+    public void A_fast_long_swipe_is_one_action_even_if_the_fingers_stay()
+    {
+        // 실측: 한 번 길게 쓸었는데 0.05~0.1초 사이에 "작업 보기 닫기"와 "바탕 화면"이 함께 나갔음
+        var r = new GestureRecognizer();
+        var rec = new Recorder(r);
+        double t = 0;
+        r.OnFrame(Frame(0, 3, 0));
+        for (int s = 1; s <= 15; s++) r.OnFrame(Frame(t += 8, 3, 0, 0.03 * s));   // 0.12초에 0.45 내림
+        for (int s = 1; s <= 80; s++) r.OnFrame(Frame(t += 8, 3, 0, 0.45));       // 그대로 대고 있음
+        r.OnFrame(new TouchFrame(Array.Empty<Contact>(), t + 8));
+        Assert.Equal(new[] { "armed", "disarmed", "vertical:Down" }, rec.Events);
+    }
+
+
+    // 엄지와 세 손가락: 크기 s배인 손 모양
+    private static TouchFrame Hand(double t, double s, bool tip = true, int fingers = 4)
+    {
+        (double X, double Y)[] shape = { (-0.18, 0.2), (-0.1, -0.12), (0, -0.16), (0.1, -0.12) };
+        return new(shape.Take(fingers).Select((o, k) => new Contact(11 + k, 0.5 + o.X * s, 0.55 + o.Y * s, tip)).ToArray(), t);
+    }
+
+    private static void Pinch(GestureRecognizer r, double from, double to, int steps = 20)
+    {
+        for (int s = 0; s <= steps; s++)
+            r.OnFrame(Hand(s * 8, from + (to - from) * s / steps));
+        r.OnFrame(new TouchFrame(Array.Empty<Contact>(), (steps + 1) * 8));
+    }
+
+    [Theory]
+    [InlineData(1.0, 0.45, "pinch:In")]     // 오므리기 = Launchpad
+    [InlineData(0.6, 1.0, "pinch:Out")]     // 벌리기 = 바탕 화면
+    [InlineData(2.0, 1.52, "pinch:In")]     // 실제 기록에서 가장 덜 오므린 것 (0.76배, 손을 크게 편 상태에서)
+    [InlineData(1.0, 1.27, "pinch:Out")]    // 실제 기록에서 가장 덜 벌린 것 (1.26배)
+    public void Thumb_and_three_fingers_pinch_and_spread(double from, double to, string expected)
+    {
+        var r = new GestureRecognizer();
+        var rec = new Recorder(r);
+        Pinch(r, from, to);
+        Assert.Equal(new[] { expected }, rec.Events);
+    }
+
+    [Fact]
+    public void Barely_changing_the_hand_is_not_a_pinch()
+    {
+        var r = new GestureRecognizer();
+        var rec = new Recorder(r);
+        Pinch(r, 1.0, 1.12);                   // 실제 기록의 애매한 터치 (1.12배): 의도가 분명하지 않으니 무시
+        Assert.Empty(rec.Events);
+    }
+
+    [Fact]
+    public void Thumb_landing_a_moment_after_three_fingers_still_pinches()
+    {
+        var r = new GestureRecognizer();
+        var rec = new Recorder(r);
+        r.OnFrame(Hand(0, 1, fingers: 3));       // 세 손가락이 먼저 (썸네일 준비가 시작됨)
+        for (int s = 1; s <= 20; s++)
+            r.OnFrame(Hand(s * 8, 1 - 0.55 * s / 20));
+        r.OnFrame(new TouchFrame(Array.Empty<Contact>(), 200));
+        Assert.Equal(new[] { "armed", "disarmed", "pinch:In" }, rec.Events);
+    }
+
+    [Fact]
+    public void Four_fingers_sliding_together_is_not_a_pinch()
+    {
+        var r = new GestureRecognizer();
+        var rec = new Recorder(r);
+        for (int s = 0; s <= 20; s++) {
+            var f = Hand(s * 8, 1);
+            r.OnFrame(f with { Contacts = f.Contacts.Select(c => c with { X = c.X - 0.015 * s }).ToArray() });
+        }
+        r.OnFrame(new TouchFrame(Array.Empty<Contact>(), 200));
+        Assert.Empty(rec.Events);
+    }
+
+    [Fact]
+    public void Pinch_then_spread_in_one_touch_fires_both_once()
+    {
+        var r = new GestureRecognizer();
+        var rec = new Recorder(r);
+        double t = 0;
+        for (int s = 0; s <= 20; s++) r.OnFrame(Hand(t += 8, 1 - 0.55 * s / 20));     // 오므리고
+        for (int s = 0; s <= 20; s++) r.OnFrame(Hand(t += 8, 0.45 + 0.55 * s / 20));  // 다시 벌리고
+        for (int s = 0; s <= 10; s++) r.OnFrame(Hand(t += 8, 1 + 0.3 * s / 10));      // 더 벌려도 같은 방향은 한 번
+        r.OnFrame(new TouchFrame(Array.Empty<Contact>(), t + 8));
+        Assert.Equal(new[] { "pinch:In", "pinch:Out" }, rec.Events);
     }
 
     [Fact]
@@ -154,6 +245,52 @@ public class SwipePhysicsTests
         Assert.True(a < 0.2 * W && b < 0.8 * W);
         Assert.True(b - a < 0.6 * W);
         Assert.True(SwipePhysics.RubberBand(-0.5 * W, W) < 0);
+    }
+
+    // 페이지 k가 보이는 줄 위치 x = -k*W. 데스크톱 0..3 중 1에서 시작 → 페이지 -1..2
+    [Theory]
+    [InlineData(-0.5 * W, -0.5 * W)]          // 안쪽은 그대로
+    [InlineData(-2 * W, -2 * W)]              // 마지막 페이지 딱 맞게
+    public void Track_follows_inside_the_strip(double raw, double expected) =>
+        Assert.Equal(expected, SwipePhysics.Track(raw, W, -1, 2), 6);
+
+    [Fact]
+    public void Track_resists_past_the_last_page()
+    {
+        double x = SwipePhysics.Track(-2.6 * W, W, -1, 2);
+        Assert.InRange(x, -2.6 * W, -2 * W);
+        Assert.True(-2 * W - x < 0.3 * W);   // 0.6W 당겨도 덜 따라옴
+    }
+
+    [Theory]
+    [InlineData(-0.7 * W, 1, 0, 2)]        // 넘어가는 중 0.7쯤 와서 다시 잡으면 기준은 다음 페이지
+    [InlineData(-0.3 * W, 0, 0, 2)]
+    [InlineData(5 * W, -1, -1, 2)]         // 범위 밖은 끝 페이지로
+    public void Nearest_page_when_caught(double x, int expected, int min, int max) =>
+        Assert.Equal(expected, SwipePhysics.NearestPage(x, W, min, max));
+
+    [Fact]
+    public void Pushing_again_while_moving_goes_one_more_page()
+    {
+        // 페이지 1로 가는 중 -0.8W에서 잡아(기준 1) 다시 왼쪽으로 빠르게: 페이지 2
+        var (target, _) = SwipePhysics.Release(-1.5 * W, -4.4 * W, W, anchor: 1, minPage: 0, maxPage: 3);
+        Assert.Equal(2, target);
+    }
+
+    [Fact]
+    public void Catching_and_pulling_back_returns_to_the_start()
+    {
+        // 페이지 1로 가는 중 -0.3W에서 잡아(기준 0) 오른쪽으로 되돌림: 페이지 0
+        var (target, _) = SwipePhysics.Release(0.05 * W, 2.0 * W, W, anchor: 0, minPage: 0, maxPage: 1);
+        Assert.Equal(0, target);
+    }
+
+    [Fact]
+    public void At_the_last_page_a_flick_stays_and_is_damped()
+    {
+        var (target, v) = SwipePhysics.Release(-1.2 * W, -5 * W, W, anchor: 1, minPage: 0, maxPage: 1);
+        Assert.Equal(1, target);
+        Assert.Equal(-1.5 * W, v, 6);
     }
 }
 
@@ -228,4 +365,13 @@ public class ShellGesturesTests
     [InlineData(ShellView.Desktop, VerticalSwipe.Down, ShellAction.None, ShellView.Desktop)]
     public void Vertical_swipe_follows_the_current_view(ShellView view, VerticalSwipe dir, ShellAction action, ShellView next) =>
         Assert.Equal((action, next), ShellGestures.Next(view, dir));
+
+    [Theory]
+    [InlineData(ShellView.Normal, PinchGesture.In, ShellAction.OpenStart, ShellView.Launchpad)]
+    [InlineData(ShellView.Launchpad, PinchGesture.Out, ShellAction.CloseStart, ShellView.Normal)]     // 벌려서 Launchpad 닫기
+    [InlineData(ShellView.Normal, PinchGesture.Out, ShellAction.ShowDesktop, ShellView.Desktop)]
+    [InlineData(ShellView.Desktop, PinchGesture.In, ShellAction.RestoreWindows, ShellView.Normal)]    // 오므려서 창 되돌리기
+    [InlineData(ShellView.TaskView, PinchGesture.In, ShellAction.None, ShellView.TaskView)]
+    public void Pinch_follows_the_current_view(ShellView view, PinchGesture g, ShellAction action, ShellView next) =>
+        Assert.Equal((action, next), ShellGestures.Next(view, g));
 }

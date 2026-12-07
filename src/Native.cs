@@ -38,6 +38,53 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, ref int value, uint winIni);
     public const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
 
+    // 창을 끄는 중인지 (창의 이동/크기 조절 루프)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GUITHREADINFO
+    {
+        public uint cbSize, flags;
+        public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+        public RECT rcCaret;
+    }
+    public const uint GUI_INMOVESIZE = 0x2;
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    public const int VK_LBUTTON = 0x01;
+
+    [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint threadId, ref GUITHREADINFO info);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+
+    // 창 끌기 시작/끝 알림 (끌기 시작 때는 아직 최대화 상태: 데려간 뒤 다시 최대화하려고 기억)
+    public const uint EVENT_SYSTEM_MOVESIZESTART = 0x000A, EVENT_SYSTEM_MOVESIZEEND = 0x000B, WINEVENT_OUTOFCONTEXT = 0;
+    public const int OBJID_WINDOW = 0, SW_MAXIMIZE = 3;
+    public delegate void WinEventProc(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+    [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint process, uint thread, uint flags);
+    [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+
+    /// <summary>지금 마우스로 끌어 옮기고 있는 창 (없으면 0). 포그라운드 스레드의 이동/크기 조절 루프로 판단.</summary>
+    public static IntPtr DraggedWindow()
+    {
+        uint thread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+        var info = new GUITHREADINFO { cbSize = (uint)Marshal.SizeOf<GUITHREADINFO>() };
+        if (thread == 0 || !GetGUIThreadInfo(thread, ref info) || (info.flags & GUI_INMOVESIZE) == 0 || info.hwndMoveSize == IntPtr.Zero)
+            return IntPtr.Zero;
+        return GetAncestor(info.hwndMoveSize, GA_ROOT);
+    }
+
+    /// <summary>포그라운드 창을 만든 프로세스 이름 (예: 시작 메뉴는 SearchHost).</summary>
+    public static string ForegroundProcessName()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out uint pid);
+        try {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        } catch (ArgumentException) {
+            return "";
+        }
+    }
+
     public static string ClassName(IntPtr hwnd)
     {
         var sb = new System.Text.StringBuilder(256);
