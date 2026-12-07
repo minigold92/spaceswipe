@@ -54,7 +54,8 @@ Copy-Item (Join-Path $root 'THIRD_PARTY_NOTICES.md') $dist
 Copy-Item (Join-Path $root 'lib\LICENSE-VirtualDesktopAccessor.txt') $dist
 Set-Content -Path (Join-Path $dist 'VERSION') -Value $version -NoNewline -Encoding ascii
 
-$sums = Get-ChildItem $dist -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | Sort-Object Name | ForEach-Object {
+# VERSION은 CI가 태그와 맞춰 보는 내부 파일이라 릴리즈에 올리지 않으므로 목록에서도 뺀다 (sha256sum -c가 깨끗하게 통과하도록)
+$sums = Get-ChildItem $dist -File | Where-Object { $_.Name -notin 'SHA256SUMS.txt', 'VERSION' } | Sort-Object Name | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
 }
 Set-Content -Path (Join-Path $dist 'SHA256SUMS.txt') -Value $sums -Encoding ascii
