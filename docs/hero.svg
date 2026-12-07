@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 270" width="840" height="270" font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR','Segoe UI',sans-serif">
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#1F2328" flood-opacity="0.18"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8C959F"/>
+    </marker>
+    <linearGradient id="wall1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B3D91"/>
+      <stop offset="1" stop-color="#2F7CF6"/>
+    </linearGradient>
+    <linearGradient id="wall2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5B2A86"/>
+      <stop offset="1" stop-color="#C05BD8"/>
+    </linearGradient>
+    <clipPath id="screen">
+      <rect x="0" y="0" width="420" height="210" rx="6"/>
+    </clipPath>
+  </defs>
+
+  <rect x="1" y="1" width="838" height="268" rx="18" fill="#F6F8FA" stroke="#D0D7DE"/>
+
+  <!-- 터치패드 -->
+  <g transform="translate(36 34)">
+    <text x="0" y="0" font-size="15" font-weight="700" fill="#1F2328">세 손가락으로 밀면</text>
+    <text x="0" y="22" font-size="13" fill="#57606A">화면이 손가락을 그대로 따라옵니다</text>
+    <g transform="translate(0 46)" filter="url(#shadow)">
+      <rect width="250" height="160" rx="16" fill="#FFFFFF" stroke="#C4CBD3"/>
+    </g>
+    <g fill="#0078D4" fill-opacity="0.18">
+      <circle cx="160" cy="108" r="13"/>
+      <circle cx="192" cy="100" r="13"/>
+      <circle cx="224" cy="110" r="13"/>
+    </g>
+    <g fill="#0078D4" fill-opacity="0.85">
+      <circle cx="96" cy="108" r="13"/>
+      <circle cx="128" cy="100" r="13"/>
+      <circle cx="160" cy="110" r="13"/>
+    </g>
+    <line x1="210" y1="146" x2="80" y2="146" stroke="#8C959F" stroke-width="2.5" marker-end="url(#arrow)"/>
+    <text x="125" y="186" font-size="12" fill="#57606A" text-anchor="middle">놓으면 스프링처럼 자리 잡기</text>
+  </g>
+
+  <!-- 화면: 데스크톱 1이 왼쪽으로 밀려나고 데스크톱 2가 들어온다 -->
+  <g transform="translate(386 30)">
+    <g filter="url(#shadow)">
+      <rect width="420" height="210" rx="6" fill="#1F2328"/>
+    </g>
+    <g clip-path="url(#screen)">
+      <g transform="translate(-170 0)">
+        <rect width="420" height="210" fill="url(#wall1)"/>
+        <rect x="200" y="30" width="180" height="120" rx="4" fill="#FFFFFF" fill-opacity="0.92"/>
+        <rect x="200" y="30" width="180" height="16" rx="4" fill="#E6EAEF"/>
+        <rect x="214" y="60" width="120" height="7" rx="3" fill="#C9D1D9"/>
+        <rect x="214" y="76" width="140" height="7" rx="3" fill="#C9D1D9"/>
+        <rect x="214" y="92" width="96" height="7" rx="3" fill="#C9D1D9"/>
+        <text x="390" y="196" font-size="13" font-weight="600" fill="#FFFFFF" text-anchor="end">데스크톱 1</text>
+      </g>
+      <g transform="translate(250 0)">
+        <rect width="420" height="210" fill="url(#wall2)"/>
+        <rect x="30" y="40" width="200" height="120" rx="4" fill="#FFFFFF" fill-opacity="0.92"/>
+        <rect x="30" y="40" width="200" height="16" rx="4" fill="#E6EAEF"/>
+        <rect x="44" y="70" width="150" height="7" rx="3" fill="#C9D1D9"/>
+        <rect x="44" y="86" width="110" height="7" rx="3" fill="#C9D1D9"/>
+        <text x="16" y="196" font-size="13" font-weight="600" fill="#FFFFFF">데스크톱 2</text>
+      </g>
+      <rect x="249" y="0" width="2" height="210" fill="#000000" fill-opacity="0.35"/>
+    </g>
+  </g>
+</svg>

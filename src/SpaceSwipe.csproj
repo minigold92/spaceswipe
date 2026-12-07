@@ -2,21 +2,34 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>SpaceSwipe.ico</ApplicationIcon>
     <RootNamespace>SpaceSwipe</RootNamespace>
     <AssemblyName>SpaceSwipe</AssemblyName>
     <Version>0.1.0</Version>
+    <Product>SpaceSwipe</Product>
+    <Description>세 손가락으로 가상 데스크톱 넘기기</Description>
+    <Copyright>Copyright (c) 2026 minigold92</Copyright>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="..\lib\VirtualDesktopAccessor.dll" Link="VirtualDesktopAccessor.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\lib\VirtualDesktopAccessor.dll" Link="VirtualDesktopAccessor.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="SpaceSwipe.ico" LogicalName="SpaceSwipe.ico" />
     <InternalsVisibleTo Include="SpaceSwipe.Tests" />
   </ItemGroup>
+
+  <!-- Windows 데스크톱 런타임에 딸려 오는 WPF 전용 네이티브 파일. WinForms만 쓰므로 배포물에서 뺀다. -->
+  <Target Name="DropWpfNatives" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'D3DCompiler_47_cor3' or '%(Filename)' == 'PenImc_cor3' or '%(Filename)' == 'PresentationNative_cor3' or '%(Filename)' == 'wpfgfx_cor3' or '%(Filename)' == 'vcruntime140_cor3'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

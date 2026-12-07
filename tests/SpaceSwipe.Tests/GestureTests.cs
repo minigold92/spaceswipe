@@ -75,12 +75,28 @@ public class GestureRecognizerTests
     [Theory]
     [InlineData(-0.12, "vertical:Up")]
     [InlineData(0.12, "vertical:Down")]
+    [InlineData(0.18, "vertical:Down")]    // 길게 한 번 밀어도 한 번
     public void Vertical_swipe_fires_once(double dy, string expected)
     {
         var r = new GestureRecognizer();
         var rec = new Recorder(r);
         Swipe(r, 3, 0.01, dy, steps: 20, stepMs: 8);
         Assert.Equal(new[] { "armed", "disarmed", expected }, rec.Events);
+    }
+
+    [Fact]
+    public void Up_then_down_in_one_touch_fires_both_and_going_further_down_fires_again()
+    {
+        var r = new GestureRecognizer();
+        var rec = new Recorder(r);
+        double t = 0;
+        void At(double y) => r.OnFrame(Frame(t += 8, 3, 0, y));
+        r.OnFrame(Frame(0, 3, 0));
+        for (int s = 1; s <= 12; s++) At(-0.01 * s);          // 올림: 작업 보기
+        for (int s = 1; s <= 12; s++) At(-0.12 + 0.01 * s);   // 내림: 보던 창으로
+        for (int s = 1; s <= 20; s++) At(0.01 * s);           // 더 내림: 바탕 화면
+        r.OnFrame(new TouchFrame(Array.Empty<Contact>(), t + 8));
+        Assert.Equal(new[] { "armed", "disarmed", "vertical:Up", "vertical:Down", "vertical:Down" }, rec.Events);
     }
 
     [Fact]
@@ -199,4 +215,17 @@ public class FrameAssemblerTests
         var f = a.Add(-1, new[] { C(4), C(5) }, 11);
         Assert.Equal(2, f!.Contacts.Length);
     }
+}
+
+public class ShellGesturesTests
+{
+    [Theory]
+    [InlineData(ShellView.Normal, VerticalSwipe.Up, ShellAction.OpenTaskView, ShellView.TaskView)]
+    [InlineData(ShellView.Normal, VerticalSwipe.Down, ShellAction.ShowDesktop, ShellView.Desktop)]
+    [InlineData(ShellView.TaskView, VerticalSwipe.Down, ShellAction.CloseTaskView, ShellView.Normal)]   // 올렸다 내리면 보던 창
+    [InlineData(ShellView.TaskView, VerticalSwipe.Up, ShellAction.None, ShellView.TaskView)]
+    [InlineData(ShellView.Desktop, VerticalSwipe.Up, ShellAction.RestoreWindows, ShellView.Normal)]   // 바탕 화면에서 올리면 창이 돌아옴
+    [InlineData(ShellView.Desktop, VerticalSwipe.Down, ShellAction.None, ShellView.Desktop)]
+    public void Vertical_swipe_follows_the_current_view(ShellView view, VerticalSwipe dir, ShellAction action, ShellView next) =>
+        Assert.Equal((action, next), ShellGestures.Next(view, dir));
 }

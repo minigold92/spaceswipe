@@ -34,7 +34,14 @@ internal static class DevModes
         int before = VirtualDesktops.Current;
         var started = DateTime.Now;
         string vertical = "";
-        controller.Recognizer.Vertical += v => vertical = v.ToString();
+        // 위/아래 동작마다 0.7초 뒤 포커스 창 클래스를 남긴다 (작업 보기/바탕 화면이 실제로 열리고 닫혔는지)
+        controller.Recognizer.Vertical += v => {
+            var probe = new System.Windows.Forms.Timer { Interval = 700, Enabled = true };
+            probe.Tick += (_, _) => {
+                probe.Dispose();
+                vertical += $"{v}>{Native.ClassName(Native.GetForegroundWindow())};";
+            };
+        };
 
         void Finish(int from, int to)
         {
@@ -70,8 +77,8 @@ internal static class DevModes
             }
             if (i >= frames.Count) {
                 feeder.Stop();
-                if (kind is "up" or "down" or "two-finger")
-                    new System.Windows.Forms.Timer { Interval = 600, Enabled = true }.Tick += (_, _) => Finish(before, VirtualDesktops.Current);
+                if (kind is "up" or "down" or "two-finger" || kind.StartsWith("v:"))
+                    new System.Windows.Forms.Timer { Interval = 1000, Enabled = true }.Tick += (_, _) => Finish(before, VirtualDesktops.Current);
             }
         };
         feeder.Start();
@@ -86,9 +93,13 @@ internal static class DevModes
     /// <summary>합성 동작: 세 손가락을 놓고, 정해진 만큼 움직이고(일정 시간 동안), 뗀다.</summary>
     private static List<TouchFrame> Script(string kind, out int shotAt)
     {
+        if (kind.StartsWith("v:")) {
+            shotAt = -1;
+            return VerticalScript(kind[2..]);
+        }
         // (가로 이동량, 세로 이동량, 이동 시간 ms, 이동 중 멈춤 ms, 손가락 수)
         var (dx, dy, moveMs, holdMs, fingers) = kind switch {
-            "left" or "external" => (-0.35, 0.0, 260, 150, 3),   // 손가락을 왼쪽으로: 오른쪽 데스크톱
+            "left" or "external" or "stall" => (-0.35, 0.0, 260, 150, 3),   // 손가락을 왼쪽으로: 오른쪽 데스크톱
             "right" => (0.35, 0.0, 260, 150, 3),
             "cancel-left" => (-0.10, 0.0, 300, 200, 3),  // 조금만 천천히: 제자리로
             "flick-left" => (-0.08, 0.0, 50, 0, 3),      // 짧고 빠르게: 넘어감
@@ -123,6 +134,39 @@ internal static class DevModes
         list.Add(new TouchFrame(At(dx, dy, false), t));
         t += 8;
         list.Add(new TouchFrame(Array.Empty<Contact>(), t));
+        if (kind == "stall")
+            list.RemoveRange(list.Count - 2, 2);          // 손을 뗀 보고가 오지 않음: 감시가 1초 뒤 끝내야 함
+        return list;
+    }
+
+    /// <summary>
+    /// 위/아래 경로: "-0.12,0.2/-0.12" = 한 터치에서 위로 0.12 갔다가 아래로 내려 +0.2 지점까지, 떼고 1.2초 뒤 다시 위로 0.12.
+    /// 숫자는 터치 시작점 기준 세로 위치(위 -, 아래 +).
+    /// </summary>
+    private static List<TouchFrame> VerticalScript(string path)
+    {
+        var list = new List<TouchFrame>();
+        double t = 50;
+        static Contact[] At(double oy, bool tip) =>
+            Enumerable.Range(0, 3).Select(k => new Contact(k + 1, 0.4 + 0.1 * k, 0.5 + oy, tip)).ToArray();
+        foreach (string touch in path.Split('/')) {
+            double y = 0;
+            list.Add(new TouchFrame(At(0, true), t));
+            foreach (string p in touch.Split(',')) {
+                double target = double.Parse(p, System.Globalization.CultureInfo.InvariantCulture);
+                int steps = (int)Math.Max(4, Math.Abs(target - y) / 0.006);
+                for (int s = 1; s <= steps; s++) {
+                    t += 8;
+                    list.Add(new TouchFrame(At(y + (target - y) * s / steps, true), t));
+                }
+                y = target;
+            }
+            t += 8;
+            list.Add(new TouchFrame(At(y, false), t));
+            t += 8;
+            list.Add(new TouchFrame(Array.Empty<Contact>(), t));
+            t += 1200;
+        }
         return list;
     }
 

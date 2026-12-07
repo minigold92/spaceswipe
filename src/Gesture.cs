@@ -12,7 +12,8 @@ public sealed class GestureRecognizer
 {
     public const int Fingers = 3;
     public double StartThreshold { get; set; } = 0.015;     // 터치패드 폭 대비, 방향 고정까지의 이동
-    public double VerticalThreshold { get; set; } = 0.06;   // 위/아래로 인정할 이동
+    public double VerticalThreshold { get; set; } = 0.06;   // 위/아래로 인정할 이동 (방향을 바꿀 때도 이만큼)
+    public double VerticalRepeatThreshold { get; set; } = 0.15; // 손을 떼지 않고 같은 방향으로 한 단계 더 갈 때
     public double VelocityWindowMs { get; set; } = 80;
 
     public event Action? Armed;                       // 세 손가락이 닿음
@@ -26,9 +27,13 @@ public sealed class GestureRecognizer
     private State _state;
     private readonly Dictionary<int, (double X, double Y)> _last = new();
     private double _sumX, _sumY, _base;
+    private int _lastVertical;                        // 이번 터치에서 마지막으로 낸 위(-1)/아래(+1), 아직 없으면 0
     private readonly List<(double T, double X)> _history = new();
 
     public bool IsTracking => _state == State.Horizontal;
+
+    /// <summary>진행 중인 제스처를 버린다 (손을 뗀 보고가 끝내 오지 않았을 때). 다음 터치부터 새로 인식.</summary>
+    public void Cancel() => _state = State.Idle;
 
     public void OnFrame(TouchFrame frame)
     {
@@ -61,6 +66,7 @@ public sealed class GestureRecognizer
                     HorizontalUpdate?.Invoke(0);
                 } else {
                     _state = State.VerticalPending;
+                    _lastVertical = 0;
                     Disarmed?.Invoke();
                     CheckVertical();
                 }
@@ -95,12 +101,19 @@ public sealed class GestureRecognizer
         }
     }
 
+    /// <summary>
+    /// 손을 떼기 전까지 여러 번 낼 수 있다: 올렸다 내리면 위 → 아래, 계속 더 내리면 아래 한 번 더.
+    /// 같은 방향으로 한 단계 더 가려면 더 많이 움직여야 해서, 한 번 길게 민 것이 두 번으로 세어지지 않는다.
+    /// </summary>
     private void CheckVertical()
     {
-        if (Math.Abs(_sumY) < VerticalThreshold)
+        int dir = Math.Sign(_sumY);
+        double need = _lastVertical == 0 || dir != _lastVertical ? VerticalThreshold : VerticalRepeatThreshold;
+        if (dir == 0 || Math.Abs(_sumY) < need)
             return;
-        Vertical?.Invoke(_sumY < 0 ? VerticalSwipe.Up : VerticalSwipe.Down);
-        _state = State.WaitLift;
+        _lastVertical = dir;
+        _sumY = 0;                                    // 다음 단계는 여기서부터 잰다
+        Vertical?.Invoke(dir < 0 ? VerticalSwipe.Up : VerticalSwipe.Down);
     }
 
     private void Remember(Contact[] tips)
@@ -142,6 +155,26 @@ public sealed class GestureRecognizer
         double dt = (last.T - first.T) / 1000.0;
         return dt > 0 ? (last.X - first.X) / dt : 0;
     }
+}
+
+/// <summary>작업 보기 / 바탕 화면 보기 상태.</summary>
+public enum ShellView { Normal, TaskView, Desktop }
+
+public enum ShellAction { None, OpenTaskView, CloseTaskView, ShowDesktop, RestoreWindows }
+
+/// <summary>
+/// 위/아래 제스처를 지금 상태에 맞춰 해석 (Windows 기본 세 손가락 제스처와 같은 규칙):
+/// 평소에 위 = 작업 보기, 아래 = 바탕 화면. 작업 보기에서 아래 = 닫고 보던 창으로. 바탕 화면에서 위 = 창 되돌리기.
+/// </summary>
+public static class ShellGestures
+{
+    public static (ShellAction Action, ShellView Next) Next(ShellView view, VerticalSwipe dir) => (view, dir) switch {
+        (ShellView.Normal, VerticalSwipe.Up) => (ShellAction.OpenTaskView, ShellView.TaskView),
+        (ShellView.Normal, VerticalSwipe.Down) => (ShellAction.ShowDesktop, ShellView.Desktop),
+        (ShellView.TaskView, VerticalSwipe.Down) => (ShellAction.CloseTaskView, ShellView.Normal),
+        (ShellView.Desktop, VerticalSwipe.Up) => (ShellAction.RestoreWindows, ShellView.Normal),
+        _ => (ShellAction.None, view),
+    };
 }
 
 /// <summary>놓았을 때 어디로 갈지 정하고, 끝까지 움직이는 계산.</summary>
