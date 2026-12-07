@@ -96,7 +96,7 @@ internal sealed class TrayApp : ApplicationContext
     /// 레지스트리 ThreeFingerSlideEnabled에 쓰지 않아 미리 확인할 방법이 없으므로 처음 실행할 때와 겹친 것을 본 때 안내한다.
     /// </summary>
     private const string TurnOffWindowsGesture =
-        "설정 → 터치패드 → 세 손가락 제스처 → 살짝 밀기를 '없음'으로 바꿔 주세요. (누르면 설정이 열립니다)";
+        "설정 → 터치패드에서 세 손가락 제스처의 살짝 밀기와, 네 손가락 제스처의 탭·살짝 밀기를 '없음'으로 바꿔 주세요. (누르면 설정이 열립니다)";
 
     /// <summary>알림을 누르면 터치패드 설정이 열린다.</summary>
     private void Hint(string text, ToolTipIcon icon) => _icon.ShowBalloonTip(10000, "SpaceSwipe", text, icon);
