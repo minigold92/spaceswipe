@@ -1,0 +1,56 @@
+using System.Text.Json;
+
+namespace SpaceSwipe;
+
+/// <summary>%APPDATA%\SpaceSwipe\settings.json</summary>
+internal sealed class Settings
+{
+    public static string Dir { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SpaceSwipe");
+    private static string FilePath => Path.Combine(Dir, "settings.json");
+
+    /// <summary>세 손가락 좌우로 데스크톱 전환 (켜면 Windows 기본 세 손가락 제스처는 끔)</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>터치패드 폭만큼 밀었을 때 화면 몇 개만큼 움직일지</summary>
+    public double Gain { get; set; } = 2.0;
+    /// <summary>제스처 단위 동작 기록 (SpaceSwipe.log). 손가락 좌표는 남기지 않음</summary>
+    public bool Debug { get; set; }
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static Settings Load()
+    {
+        try {
+            if (File.Exists(FilePath)) {
+                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+                s.Gain = Math.Clamp(s.Gain, 0.5, 6);
+                return s;
+            }
+        } catch (Exception e) {
+            Log.Write("settings load failed: " + e.Message);
+        }
+        return new Settings();
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+    }
+}
+
+internal static class Log
+{
+    public static bool Enabled { get; set; }
+
+    public static void Write(string message)
+    {
+        if (!Enabled)
+            return;
+        try {
+            Directory.CreateDirectory(Settings.Dir);
+            File.AppendAllText(Path.Combine(Settings.Dir, "SpaceSwipe.log"), $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+        } catch {
+            // 로그 실패로 동작을 멈추지 않는다
+        }
+    }
+}
